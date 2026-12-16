@@ -10,8 +10,6 @@ import ChatPanel from "./ChatPanel";
 import DebatePanel from "./DebatePanel";
 import ErrorBoundary from "./ErrorBoundary";
 import ExplainabilityPanel from "./ExplainabilityPanel";
-import FinzoPanel from "./FinzoPanel";
-import FinzoVoiceButton from "./FinzoVoiceButton";
 import ForecastChart from "./ForecastChart";
 import GoalPlannerPanel from "./GoalPlannerPanel";
 import HealthScorePanel from "./HealthScorePanel";
@@ -175,18 +173,6 @@ export default function Dashboard({
             title="Ask your CFO"
             description="Chat grounded in your own statement, or convene the specialist panel for a debated recommendation."
           >
-            {/* Finzo goes FIRST and full width. It was previously in the third
-                grid column beside the chat panel, which stacked it below a tall
-                panel on anything narrower than a large desktop — a hands-free
-                assistant that defaults to off and renders off-screen is one
-                nobody can turn on. Typing stays available directly below. */}
-            <Row>
-              <FinzoPanel delay={0.05} />
-            </Row>
-            {/* Push-to-talk, for anyone who would rather press than say "Hey Finzo". */}
-            <Row>
-              <FinzoVoiceButton delay={0.08} />
-            </Row>
             <Row>
               <ChatPanel capabilities={capabilities} delay={0.1} />
             </Row>

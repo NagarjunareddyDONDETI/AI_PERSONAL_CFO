@@ -1713,76 +1713,6 @@ async def voice_ask_stream(
     )
 
 
-# ---------- Finzo voice chat (Voicebox-backed voice I/O) ----------
-#
-# Push-to-talk entry point for the dashboard. Deliberately a thin wrapper: the
-# reasoning is `voice_ask` -> `converse()`, the same chain typed chat uses, so no
-# financial logic is duplicated here. What this adds is voice I/O reporting:
-# which STT and TTS provider handled the turn, and the audio's real mime type,
-# since Voicebox returns WAV where the cloud fallbacks return MP3.
-
-
-@app.post("/finzo/voice/chat")
-async def finzo_voice_chat(
-    user_id: CurrentUserId,
-    background: BackgroundTasks,
-    file: UploadFile | None = File(None),
-    transcript: str = Form(""),
-    speak: bool = Form(True),
-    timeout_seconds: int = Form(voice_conversation.DEFAULT_TIMEOUT_SECONDS),
-) -> dict:
-    """One spoken exchange: audio or transcript in, verified answer + speech out."""
-    result = await voice_ask(
-        user_id=user_id,
-        background=background,
-        file=file,
-        speak=False,  # synthesized below, so the provider can be reported
-        timeout_seconds=timeout_seconds,
-        client_transcript=transcript,
-    )
-
-    audio_b64: str | None = None
-    audio_mime: str | None = None
-    tts_provider: str | None = None
-    tts_error: str | None = None
-    # Speak failures too: "Sorry, I didn't catch that" is part of the dialogue.
-    spoken = result.get("speech") or ""
-    if speak and spoken and result.get("action") != "stop":
-        tts = voice_service.synthesize_result(spoken)
-        tts_provider = tts.provider or None
-        if tts.ok:
-            audio_b64 = base64.b64encode(tts.audio).decode()
-            audio_mime = tts.mime or _audio_mime(tts.audio)
-        else:
-            tts_error = tts.error
-            logger.warning("finzo.voice.chat tts failed provider=%s", tts.provider)
-
-    logger.info(
-        "finzo.voice.chat ok=%s action=%s stt=%s tts=%s spoken=%s",
-        result.get("ok"), result.get("action"), result.get("stt_provider"),
-        tts_provider, audio_b64 is not None,
-    )
-    return {
-        **result,
-        "audio_b64": audio_b64,
-        "audio_mime": audio_mime,
-        "tts_provider": tts_provider,
-        "tts_error": tts_error,
-    }
-
-
-@app.get("/finzo/voice/health")
-def finzo_voice_health(_: CurrentUserId) -> dict:
-    """Is Voicebox reachable, and which providers would serve a request now."""
-    status = handsfree_state.read_status()
-    return {
-        "voicebox": voice_service.voicebox_health(fresh=True),
-        "stt_providers": voice_service.service.stt.available(),
-        "tts_providers": voice_service.service.tts.available(),
-        "handsfree": {"running": status.get("running"), "state": status.get("state")},
-    }
-
-
 @app.get("/voice/handsfree/status")
 def voice_handsfree_status(user_id: CurrentUserId) -> dict:
     """State of the standalone hands-free daemon, for the dashboard orb.
@@ -1807,7 +1737,7 @@ def voice_handsfree_stop(user_id: CurrentUserId) -> dict:
 
     There is intentionally no matching /start: launching a process that opens the
     microphone should come from the person at the machine
-    (start_finzo_voice.bat), not from an HTTP request.
+    (python -m voice.main), not from an HTTP request.
     """
     doc = handsfree_state.read_status()
     if not doc.get("running"):
