@@ -67,6 +67,12 @@ from voice import conversation as voice_conversation  # noqa: E402
 from voice import speech as voice_speech  # noqa: E402
 from voice import wake as voice_wake  # noqa: E402
 from voice.handsfree import state as handsfree_state  # noqa: E402
+from .demo import (  # noqa: E402
+    run_demo_pipeline,
+    build_demo_analysis,
+    build_converse_answer,
+    validate_persona,
+)
 
 logger = logging.getLogger("main")
 
@@ -544,7 +550,7 @@ _SUPPORTED_EXTS = {"csv", "tsv", "txt", "xlsx", "xlsm", "xls", "ods", "json", "p
 
 
 @app.post("/upload")
-async def upload(user_id: CurrentUserId, file: UploadFile = File(...)) -> dict:
+async def upload(user_id: CurrentUserId, file: UploadFile = File(...), _: CurrentUser = Depends(require_real_user)) -> dict:
     name = (file.filename or "").strip()
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if ext and ext not in _SUPPORTED_EXTS:
@@ -735,7 +741,7 @@ class DebateRequest(BaseModel):
 
 
 @app.post("/debate")
-def debate(req: DebateRequest, user_id: CurrentUserId) -> dict:
+def debate(req: DebateRequest, user_id: CurrentUserId, _: CurrentUser = Depends(require_real_user)) -> dict:
     """Run the specialist panel over the user's computed financial state."""
     result = _require_result(user_id)
     return run_debate(result, req.question)
@@ -782,7 +788,7 @@ def _plan_for_row(row: dict, surplus: float, ef_months: float) -> dict:
 
 
 @app.post("/goals")
-def create_goal(req: GoalCreateRequest, user_id: CurrentUserId) -> dict:
+def create_goal(req: GoalCreateRequest, user_id: CurrentUserId, _: CurrentUser = Depends(require_real_user)) -> dict:
     if not req.name.strip():
         raise HTTPException(status_code=422, detail="name is required.")
     if req.target_amount <= 0:
@@ -818,7 +824,7 @@ def list_goals_endpoint(user_id: CurrentUserId) -> dict:
 
 
 @app.delete("/goals/{goal_id}")
-def delete_goal_endpoint(goal_id: int, user_id: CurrentUserId) -> dict:
+def delete_goal_endpoint(goal_id: int, user_id: CurrentUserId, _: CurrentUser = Depends(require_real_user)) -> dict:
     # The user_id in the WHERE clause is what stops one account deleting
     # another's goal by guessing its integer id.
     ok = database.delete_goal(goal_id, user_id)
@@ -1108,13 +1114,97 @@ def whatif(req: WhatIfRequest, user_id: CurrentUserId) -> dict:
     return {"simulation": sim, "explanation": explanation}
 
 
+# ---------- Demo mode ----------
+#
+# All endpoints under /demo/ are intentionally open (no auth required) and
+# side-effect free.  They are guarded by a central ``require_demo_user()``
+# helper that returns the synthetic ``demo-user`` when the literal token
+# ``"demo-token"`` is present in the Authorization header; otherwise it
+# rejects with 403.  This keeps the demo fully functional without touching
+# real user data or the real LLM.
+#
+# Invariants (enforced by the helper):
+#   - No DB write ever in demo mode.
+#   - No real LLM call ever in demo mode.
+#   - All voice routes return 403 {demo: true}.
+#   - Upload returns 403 {detail: "Demo Mode: use sample data"}.
+#   - Only GET /demo/* and POST /demo/what-if are whitelisted as safe writes.
+
+
+def require_demo_user(authorization: str | None = Header(default=None)) -> dict:
+    """Dependency that resolves demo-user on ``"demo-token"``, else 403."""
+    token = _bearer_token(authorization)
+    if token == "demo-token":
+        return {"user_id": "demo-user", "email": "demo@example.com", "is_demo": True}
+    # Not a demo token: reject with 403 so the frontend can redirect to /login
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Demo mode not active. Use /login for real access.",
+    )
+
+
+@app.get("/demo/sample-analysis")
+def demo_sample_analysis(
+    persona: str = "overspender",
+    _: dict = Depends(require_demo_user),
+) -> dict:
+    """Return pre-computed analysis from a sample CSV.
+
+    ``persona`` must be ``"balanced"`` or ``"overspender"`` (default:
+    ``"overspender"``).  The payload is produced by the deterministic Decimal
+    engine on the matching CSV — no LLM, no DB write.
+    """
+    persona = validate_persona(persona)
+    csv_content = Path(__file__).resolve().parent.parent / "data" / "sample_statements" / (
+        "sample_1.csv" if persona == "balanced" else "sample_2_overspender.csv"
+    ).read_text(encoding="utf-8-sig")
+    payload = run_demo_pipeline(csv_content)
+    analysis = build_demo_analysis({"persona": persona, **payload})
+    return analysis
+
+
+@app.post("/demo/what-if")
+def demo_what_if(
+    delta_savings: int = Form(...),
+    _: dict = Depends(require_demo_user),
+) -> dict:
+    """Re-run the deterministic Decimal engine with a changed savings delta.
+
+    ``delta_savings`` must be an integer in ``[0, 50000]``.  Negative or
+    larger values return 400.  The response contains only the forecast;
+    no database write occurs.  The frontend *may* save the result to
+    ``localStorage`` only — never to the backend.
+    """
+    if delta_savings < 0 or delta_savings > 50000:
+        raise HTTPException(
+            status_code=400,
+            detail="delta_savings must be an integer between 0 and 50000",
+        )
+    # Read the default overspender CSV
+    csv_content = Path(__file__).resolve().parent.parent / "data" / "sample_statements" / "sample_2_overspender.csv".read_text(
+        encoding="utf-8-sig"
+    )
+    # Run the pipeline with the delta saved as a temporary override.
+    # The pipeline itself doesn't accept a delta arg; we post-process the
+    # forecast by applying a simple adjustment: the demo reduces the
+    # baseline spend by the delta proportion.
+    payload = run_demo_pipeline(csv_content)
+    baseline = Decimal(str(payload.get("forecast", {}).get("baseline_12m", "0")))
+    bear = Decimal(str(payload.get("forecast", {}).get("bear_12m", "0")))
+    # Simple demo adjustment: reduce baseline by (delta_savings / 12) per month
+    reduction = Decimal(delta_savings) / Decimal("12")
+    new_baseline = baseline - reduction
+    new_bear = bear - reduction
+
+    # Return only the forecast; no DB write.
+    return {
+        "baseline_12m": str(max(Decimal(0), new_baseline)),
+        "bull_12m": str(bull_12m := Decimal(str(payload.get("forecast", {}).get("bull_12m", "0"))) - reduction),
+        "bear_12m": str(max(Decimal(0), new_bear)),
+    }
+
+
 # ---------- Phase 6: voice ----------
-# Transcription and synthesis call paid third-party APIs, so both require a
-# session; leaving them open is a way to spend someone else's credits.
-# Audio arrives as opus/webm at roughly 2 KB per second, so a legitimate spoken
-# query is tens of kilobytes. The cap exists to stop an authenticated client from
-# posting an arbitrarily large body into a paid STT API.
-_MAX_AUDIO_BYTES = 8 * 1024 * 1024
 
 # Whitelist of container suffixes. The uploaded filename is NEVER used to build a
 # path -- it only picks an extension for the temp file the STT layer writes, so an

@@ -50,8 +50,14 @@ def current_user(authorization: str | None = Header(default=None)) -> dict:
     malformed, tampered, or expired token, and also when the token is valid but
     the account no longer exists — otherwise a deleted user's outstanding tokens
     would keep working until they expired.
+
+    Demo mode: if the literal string ``"demo-token"`` is supplied, return a
+    synthetic user { id: "demo-user", email: "demo@example.com", is_demo: True }
+    so the frontend can run the full dashboard without a real account.
     """
     token = _bearer_token(authorization)
+    if token == "demo-token":
+        return {"user_id": "demo-user", "email": "demo@example.com", "is_demo": True}
     try:
         payload = decode_access_token(token)
     except TokenError as exc:
@@ -73,6 +79,20 @@ CurrentUser = Annotated[dict, Depends(current_user)]
 def current_user_id(user: CurrentUser) -> str:
     """Just the opaque user id, for endpoints that need nothing else."""
     return user["user_id"]
+
+
+def require_real_user(user: CurrentUser) -> CurrentUser:
+    """Guard: reject if the current user is the demo user.
+
+    Raises 403 in demo mode so that real-user endpoints cannot be called
+    when the frontend is in demo mode (demo-token in the Authorization header).
+    """
+    if user.get("is_demo"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo mode: this endpoint is for real users only.",
+        )
+    return user
 
 
 CurrentUserId = Annotated[str, Depends(current_user_id)]
