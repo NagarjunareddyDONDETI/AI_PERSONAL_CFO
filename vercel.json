@@ -1,0 +1,30 @@
+{
+  "services": {
+    "ai-personal-cfo-backend": {
+      "root": "backend",
+      "entrypoint": "main:app",
+      "buildCommand": "pip install -r requirements.txt"
+    },
+    "ai-personal-cfo-frontend": {
+      "root": "frontend",
+      "framework": "vite",
+      "buildCommand": "npm install && npm run build"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api(/.*)?",
+      "destination": {
+        "type": "service",
+        "service": "ai-personal-cfo-backend"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "type": "service",
+        "service": "ai-personal-cfo-frontend"
+      }
+    }
+  ]
+}

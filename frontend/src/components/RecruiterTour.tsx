@@ -13,7 +13,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { getTourStep, setTourStep, tourStartLink, tourJumpLink, isDemoMode } from "../lib/demo";
+import { getTourStep, setTourStep, tourStartLink, tourJumpLink, isDemoMode, exitDemoMode } from "../lib/demo";
 
 interface TourStep {
   step: number;

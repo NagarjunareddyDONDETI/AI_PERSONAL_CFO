@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { AuthUser, login, register } from "../api";
+import { enterDemoMode } from "../lib/demo";
 
 type Mode = "login" | "register";
 
@@ -120,6 +121,24 @@ export default function AuthScreen({
             {notice}
           </p>
         )}
+
+        {/* Demo Mode CTA */}
+        <div className="mb-5 p-4 rounded-xl bg-gradient-to-r from-teal-accent/20 to-violet-accent/20 border border-teal-accent/30">
+          <p className="mb-2 text-center text-sm font-medium text-slate-100">
+            Or explore without an account:
+          </p>
+          <button
+            onClick={() => {
+              enterDemoMode(1);
+            }}
+            className="w-full rounded-xl bg-gradient-to-r from-teal-accent to-violet-accent px-4 py-2.5 text-sm font-semibold text-navy-900 transition-opacity hover:opacity-90"
+          >
+            Try Live Demo — No Login →
+          </button>
+          <p className="mt-2 text-center text-[11px] text-slate-400">
+            Explore with sample bank statement. No signup, no real data.
+          </p>
+        </div>
 
         {/* Mode toggle */}
         <div

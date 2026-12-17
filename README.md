@@ -271,3 +271,42 @@ Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for more informa
 <div align="center">
   <sub>Built with ❤️ by <a href="https://github.com/NagarjunareddyDONDETI">Nagarjuna Reddy Dondeti</a></sub>
 </div>
+
+## Recruiter Demo Mode
+A public recruitment feature allowing testers to explore the platform in 2 minutes with zero login, zero real data, and zero LLM cost.
+
+## Recruiter Demo Mode
+A public recruitment feature allowing testers to explore the platform in 2 minutes with zero login, zero real data, and zero LLM cost.
+
+How to enter: Click "Try Live Demo — No Login →" on the Login page, or append `?demo=1` to the Vercel URL.
+
+What is pre-loaded:
+- Both sample CSVs (`sample_1.csv` balanced, `sample_2_overspender.csv`) are analyzed on dashboard start.
+- All dashboard pieces (Health Score, Spending Categories, Anomaly Alerts, Forecast, Multi-Agent Debate, What-If Simulation) are real computed data from the deterministic Decimal engine.
+
+Key constraints (non-negotiable):
+1. LLM never does financial math — all money math uses Python Decimal with ROUND_HALF_UP via the existing deterministic engine. LLM only explains.
+2. Demo never touches real user data — no read of real users, no write to SQLite / PostgreSQL / Supabase in demo mode.
+3. Demo never calls real LLM — zero LLM cost in demo.
+4. No API keys / secrets in frontend demo code.
+5. No invented numbers — every figure in demo must come from computed pipeline on sample CSVs.
+6. Real login / real upload / real user flow must still work after this change. Run existing tests, do not break them.
+
+Demo Mode Features:
+- Pre-loaded sample data — Both sample CSVs analyzed on dashboard start; persona toggle switches between "Balanced" (sample_1.csv) and "Overspender" (sample_2_overspender.csv).
+- Upload blocked — `POST /upload` returns 403 `{ "detail": "Demo Mode: use sample data" }` in demo mode. Upload button disabled/hidden.
+- Voice blocked — All `/voice/*` routes return 403 `{ "demo": true, "message": "Demo mode: voice disabled" }` in demo mode.
+- LLM mocked — `POST /converse` and `POST /ask` return deterministic templates built from computed payload, with label "Demo answer from sample data - no LLM call".
+- Guided tour — 6-step tour (Dashboard/Health → Spending Categories → Anomaly Alerts → Ask AI → What-If Simulation → Complete) accessible via URL param `?demo=1&tour=1&step=N` or "Take Tour" button in the top banner.
+- Demo banner — Persistent top banner: "You are in Demo Mode - Sample data only. No real statements used. [ Restart Tour ] [ Exit Demo ]".
+- Exit Demo — Banner button + menu item that clears demo token/localStorage and reloads to `/login`.
+
+Vercel SSO note: The Vercel project has SSO protection enabled. For the demo to work without login, SSO must be cleared in the Vercel Dashboard (`Deployment Protection` → `Disabled` for Production, or `Only Preview Deployments`). Alternatively, use a custom domain link (custom domains bypass SSO).
+
+Try it now: The live Vercel URL includes a demo flag. Append `?demo=1` to the URL to enter demo mode immediately.
+
+---
+
+<div align="center">
+  <sub>Built with ❤️ by <a href="https://github.com/NagarjunareddyDONDETI">Nagarjuna Reddy Dondeti</a></sub>
+</div>
