@@ -19,6 +19,9 @@ import secrets
 import threading
 import time
 from collections import OrderedDict
+from pathlib import Path
+from decimal import Decimal
+from fastapi import Header, Depends
 
 from dotenv import load_dotenv
 from fastapi import (
@@ -37,42 +40,174 @@ from pydantic import BaseModel, Field
 
 load_dotenv()
 
-import llm  # noqa: E402
-import auth  # noqa: E402
-from auth.deps import CurrentUser, CurrentUserId, is_valid_email, normalize_email  # noqa: E402
-from agents import llm_client  # noqa: E402
-from agents import twin  # noqa: E402
-from agents import copilot  # noqa: E402
-from agents.copilot import converse  # noqa: E402
-from agents.debate import list_agents, run_debate  # noqa: E402
-from agents import memory as memory_agent  # noqa: E402
-from agents.explainability import SUBJECTS as EXPLAIN_SUBJECTS  # noqa: E402
-from agents.explainability import build_explanation  # noqa: E402
-from agents import goal_planner  # noqa: E402
-from agents.twin import ScenarioInput  # noqa: E402
-from agents.explainer import explain  # noqa: E402
-from agents.ingestion_agent import IngestionError  # noqa: E402
-from agents.whatif import simulate_purchase  # noqa: E402
-from db import database  # noqa: E402
-from llm import Message  # noqa: E402
-from llm.router import router as llm_router  # noqa: E402
-from orchestrator.pipeline import run_pipeline, using_langgraph  # noqa: E402
-from orchestrator.trace import WORKFLOW_NODES, build_graph  # noqa: E402
-from rag import retriever  # noqa: E402
-from skills.skill_registry import skill_registry  # noqa: E402
-from tools.registry import registry as tool_registry  # noqa: E402
-from cron import monitors as cron_monitors  # noqa: E402
-from voice import voice_service  # noqa: E402
-from voice import conversation as voice_conversation  # noqa: E402
-from voice import speech as voice_speech  # noqa: E402
-from voice import wake as voice_wake  # noqa: E402
-from voice.handsfree import state as handsfree_state  # noqa: E402
-from .demo import (  # noqa: E402
+# Check if running in Vercel (lightweight mode) - MUST be before any heavy imports
+IS_VERCEL = os.getenv("VERCEL") == "1"
+
+# Lightweight imports that are always safe
+from auth.deps import CurrentUser, CurrentUserId, is_valid_email, normalize_email, require_real_user
+from demo import (
     run_demo_pipeline,
     build_demo_analysis,
     build_converse_answer,
     validate_persona,
 )
+
+# Import heavy modules only when not in Vercel (lightweight mode)
+if not IS_VERCEL:
+    from agents import llm_client  # noqa: E402
+    from agents import twin  # noqa: E402
+    from agents import copilot  # noqa: E402
+    from agents.copilot import converse  # noqa: E402
+    from agents.debate import list_agents, run_debate  # noqa: E402
+    from agents import memory as memory_agent  # noqa: E402
+    from agents.explainability import SUBJECTS as EXPLAIN_SUBJECTS  # noqa: E402
+    from agents.explainability import build_explanation  # noqa: E402
+    from agents import goal_planner  # noqa: E402
+    from agents.twin import ScenarioInput  # noqa: E402
+    from agents.explainer import explain  # noqa: E402
+    from agents.ingestion_agent import IngestionError  # noqa: E402
+    from agents.whatif import simulate_purchase  # noqa: E402
+    from db import database  # noqa: E402
+    from llm import Message  # noqa: E402
+    from llm.router import router as llm_router  # noqa: E402
+    from orchestrator.pipeline import run_pipeline, using_langgraph  # noqa: E402
+    from orchestrator.trace import WORKFLOW_NODES, build_graph  # noqa: E402
+    from rag import retriever  # noqa: E402
+    from skills.skill_registry import skill_registry  # noqa: E402
+    from tools.registry import registry as tool_registry  # noqa: E402
+    from cron import monitors as cron_monitors  # noqa: E402
+    from voice import voice_service  # noqa: E402
+    from voice import conversation as voice_conversation  # noqa: E402
+    from voice import speech as voice_speech  # noqa: E402
+    from voice import wake as voice_wake  # noqa: E402
+    from voice.handsfree import state as handsfree_state  # noqa: E402
+else:
+    # Lightweight stubs for Vercel deployment - these will be lazily imported if needed
+    llm_client = None
+    twin = None
+    copilot = None
+    converse = None
+    list_agents = None
+    run_debate = None
+    memory_agent = None
+    EXPLAIN_SUBJECTS = None
+    build_explanation = None
+    goal_planner = None
+    ScenarioInput = None
+    explain = None
+    IngestionError = None
+    simulate_purchase = None
+    database = None
+    Message = None
+    llm_router = None
+    run_pipeline = None
+    using_langgraph = None
+    WORKFLOW_NODES = None
+    build_graph = None
+    retriever = None
+    skill_registry = None
+    tool_registry = None
+    cron_monitors = None
+    voice_service = None
+    voice_conversation = None
+    voice_speech = None
+    voice_wake = None
+    handsfree_state = None
+
+import llm  # noqa: E402
+import auth  # noqa: E402
+
+# Lazy loader for heavy modules in Vercel mode
+_heavy_modules_loaded = False
+
+
+def _load_heavy_modules():
+    """Load heavy modules on first use (for Vercel lazy loading)."""
+    global _heavy_modules_loaded, llm_client, twin, copilot, converse, list_agents, run_debate
+    global memory_agent, EXPLAIN_SUBJECTS, build_explanation, goal_planner, ScenarioInput
+    global explain, IngestionError, simulate_purchase, database, Message, llm_router
+    global run_pipeline, using_langgraph, WORKFLOW_NODES, build_graph, retriever
+    global skill_registry, tool_registry, cron_monitors, voice_service
+    global voice_conversation, voice_speech, voice_wake, handsfree_state
+
+    if _heavy_modules_loaded:
+        return
+
+    if IS_VERCEL:
+        # In Vercel, we still need some modules for demo mode
+        # Import only what's needed for demo endpoints
+        from orchestrator.pipeline import run_pipeline as _run_pipeline  # noqa: E402
+        from orchestrator.trace import WORKFLOW_NODES as _WORKFLOW_NODES, build_graph as _build_graph  # noqa: E402
+        from orchestrator.pipeline import using_langgraph as _using_langgraph  # noqa: E402
+        from rag import retriever as _retriever  # noqa: E402
+
+        run_pipeline = _run_pipeline
+        WORKFLOW_NODES = _WORKFLOW_NODES
+        build_graph = _build_graph
+        using_langgraph = _using_langgraph
+        retriever = _retriever
+    else:
+        from agents import llm_client as _llm_client  # noqa: E402
+        from agents import twin as _twin  # noqa: E402
+        from agents import copilot as _copilot  # noqa: E402
+        from agents.copilot import converse as _converse  # noqa: E402
+        from agents.debate import list_agents as _list_agents, run_debate as _run_debate  # noqa: E402
+        from agents import memory as _memory_agent  # noqa: E402
+        from agents.explainability import SUBJECTS as _EXPLAIN_SUBJECTS  # noqa: E402
+        from agents.explainability import build_explanation as _build_explanation  # noqa: E402
+        from agents import goal_planner as _goal_planner  # noqa: E402
+        from agents.twin import ScenarioInput as _ScenarioInput  # noqa: E402
+        from agents.explainer import explain as _explain  # noqa: E402
+        from agents.ingestion_agent import IngestionError as _IngestionError  # noqa: E402
+        from agents.whatif import simulate_purchase as _simulate_purchase  # noqa: E402
+        from db import database as _database  # noqa: E402
+        from llm import Message as _Message  # noqa: E402
+        from llm.router import router as _llm_router  # noqa: E402
+        from orchestrator.pipeline import run_pipeline as _run_pipeline, using_langgraph as _using_langgraph  # noqa: E402
+        from orchestrator.trace import WORKFLOW_NODES as _WORKFLOW_NODES, build_graph as _build_graph  # noqa: E402
+        from rag import retriever as _retriever  # noqa: E402
+        from skills.skill_registry import skill_registry as _skill_registry  # noqa: E402
+        from tools.registry import registry as _tool_registry  # noqa: E402
+        from cron import monitors as _cron_monitors  # noqa: E402
+        from voice import voice_service as _voice_service  # noqa: E402
+        from voice import conversation as _voice_conversation  # noqa: E402
+        from voice import speech as _voice_speech  # noqa: E402
+        from voice import wake as _voice_wake  # noqa: E402
+        from voice.handsfree import state as _handsfree_state  # noqa: E402
+
+        llm_client = _llm_client
+        twin = _twin
+        copilot = _copilot
+        converse = _converse
+        list_agents = _list_agents
+        run_debate = _run_debate
+        memory_agent = _memory_agent
+        EXPLAIN_SUBJECTS = _EXPLAIN_SUBJECTS
+        build_explanation = _build_explanation
+        goal_planner = _goal_planner
+        ScenarioInput = _ScenarioInput
+        explain = _explain
+        IngestionError = _IngestionError
+        simulate_purchase = _simulate_purchase
+        database = _database
+        Message = _Message
+        llm_router = _llm_router
+        run_pipeline = _run_pipeline
+        using_langgraph = _using_langgraph
+        WORKFLOW_NODES = _WORKFLOW_NODES
+        build_graph = _build_graph
+        retriever = _retriever
+        skill_registry = _skill_registry
+        tool_registry = _tool_registry
+        cron_monitors = _cron_monitors
+        voice_service = _voice_service
+        voice_conversation = _voice_conversation
+        voice_speech = _voice_speech
+        voice_wake = _voice_wake
+        handsfree_state = _handsfree_state
+
+    _heavy_modules_loaded = True
+
 
 logger = logging.getLogger("main")
 
@@ -129,8 +264,10 @@ def _startup() -> None:
     # Optionally warm up in the background if PRELOAD_MODELS is set
     if os.getenv("PRELOAD_MODELS", "").lower() in ("1", "true", "yes"):
         import threading
-        threading.Thread(target=voice_service.preload, daemon=True).start()
-        threading.Thread(target=retriever.preload, daemon=True).start()
+        if voice_service is not None:
+            threading.Thread(target=voice_service.preload, daemon=True).start()
+        if retriever is not None:
+            threading.Thread(target=retriever.preload, daemon=True).start()
 
 
 # ---------- Phase 0 ----------
@@ -152,11 +289,11 @@ def capabilities() -> dict:
     return {
         "llm_configured": llm_client.is_configured(),
         "llm_providers": llm_router.available_providers(),
-        "rag_available": retriever.is_available(),
+        "rag_available": retriever.is_available() if retriever else False,
         "langgraph": using_langgraph(),
-        "whisper": voice_service.whisper_available(),
-        "gtts": voice_service.gtts_available(),
-        "voice": voice_service.capabilities(),
+        "whisper": voice_service.whisper_available() if voice_service else False,
+        "gtts": voice_service.gtts_available() if voice_service else False,
+        "voice": voice_service.capabilities() if voice_service else {},
         "auth_required": True,
         # Warns the operator that sessions will not survive a restart.
         "ephemeral_auth_secret": auth.using_ephemeral_secret(),
@@ -518,10 +655,11 @@ def _process_csv(content: str | bytes, user_id: str, filename: str | None = None
         return result
 
     def _remember() -> int:
-        try:
-            retriever.index_user_memory(user_id, state)
-        except Exception:  # noqa: BLE001
-            pass
+        if retriever is not None:
+            try:
+                retriever.index_user_memory(user_id, state)
+            except Exception:  # noqa: BLE001
+                pass
         try:
             return memory_agent.remember_from_result(user_id, result)
         except Exception:  # noqa: BLE001
@@ -550,7 +688,7 @@ _SUPPORTED_EXTS = {"csv", "tsv", "txt", "xlsx", "xlsm", "xls", "ods", "json", "p
 
 
 @app.post("/upload")
-async def upload(user_id: CurrentUserId, file: UploadFile = File(...), _: CurrentUser = Depends(require_real_user)) -> dict:
+async def upload(user_id: CurrentUserId, _: CurrentUser = require_real_user, file: UploadFile = File(...)) -> dict:
     name = (file.filename or "").strip()
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if ext and ext not in _SUPPORTED_EXTS:
@@ -707,7 +845,7 @@ def chat(req: ChatRequest, user_id: CurrentUserId) -> dict:
     + durable long-term memory (Phase 5)."""
     result = _require_result(user_id)
     history = database.get_conversation(user_id, limit=20)
-    rag = retriever.retrieve(req.query, user_id)
+    rag = retriever.retrieve(req.query, user_id) if retriever else {"context": "", "sources": []}
     memory_context = memory_agent.recall_context(user_id)
     answer = converse(req.query, result, rag, history, memory_context=memory_context)
     # Persist both turns so follow-up questions have context.
@@ -741,7 +879,7 @@ class DebateRequest(BaseModel):
 
 
 @app.post("/debate")
-def debate(req: DebateRequest, user_id: CurrentUserId, _: CurrentUser = Depends(require_real_user)) -> dict:
+def debate(req: DebateRequest, user_id: CurrentUserId, _: CurrentUser = require_real_user) -> dict:
     """Run the specialist panel over the user's computed financial state."""
     result = _require_result(user_id)
     return run_debate(result, req.question)
@@ -788,7 +926,7 @@ def _plan_for_row(row: dict, surplus: float, ef_months: float) -> dict:
 
 
 @app.post("/goals")
-def create_goal(req: GoalCreateRequest, user_id: CurrentUserId, _: CurrentUser = Depends(require_real_user)) -> dict:
+def create_goal(req: GoalCreateRequest, user_id: CurrentUserId, _: CurrentUser = require_real_user) -> dict:
     if not req.name.strip():
         raise HTTPException(status_code=422, detail="name is required.")
     if req.target_amount <= 0:
@@ -824,7 +962,7 @@ def list_goals_endpoint(user_id: CurrentUserId) -> dict:
 
 
 @app.delete("/goals/{goal_id}")
-def delete_goal_endpoint(goal_id: int, user_id: CurrentUserId, _: CurrentUser = Depends(require_real_user)) -> dict:
+def delete_goal_endpoint(goal_id: int, user_id: CurrentUserId, _: CurrentUser = require_real_user) -> dict:
     # The user_id in the WHERE clause is what stops one account deleting
     # another's goal by guessing its integer id.
     ok = database.delete_goal(goal_id, user_id)
@@ -861,6 +999,8 @@ def rag_trace(req: RagTraceRequest, user_id: CurrentUserId) -> dict:
     """Return the full RAG retrieval trace for the interactive visualiser."""
     if not req.query.strip():
         raise HTTPException(status_code=422, detail="query is required.")
+    if retriever is None:
+        raise HTTPException(status_code=503, detail="RAG not available in demo mode")
     return retriever.retrieve_trace(req.query.strip(), user_id, k=max(1, min(req.k, 10)))
 
 
@@ -1096,10 +1236,11 @@ def whatif(req: WhatIfRequest, user_id: CurrentUserId) -> dict:
         tenure_months=req.tenure_months,
         current_savings=req.current_savings,
     )
-    try:
-        retriever.index_whatif(user_id, sim)
-    except Exception:  # noqa: BLE001
-        pass
+    if retriever is not None:
+        try:
+            retriever.index_whatif(user_id, sim)
+        except Exception:  # noqa: BLE001
+            pass
 
     explanation = None
     if req.explain:
@@ -1158,6 +1299,8 @@ def demo_sample_analysis(
     csv_content = Path(__file__).resolve().parent.parent / "data" / "sample_statements" / (
         "sample_1.csv" if persona == "balanced" else "sample_2_overspender.csv"
     ).read_text(encoding="utf-8-sig")
+    # Lazy-load heavy modules (needed for run_demo_pipeline / build_demo_analysis)
+    _load_heavy_modules()
     payload = run_demo_pipeline(csv_content)
     analysis = build_demo_analysis({"persona": persona, **payload})
     return analysis
@@ -1184,6 +1327,8 @@ def demo_what_if(
     csv_content = Path(__file__).resolve().parent.parent / "data" / "sample_statements" / "sample_2_overspender.csv".read_text(
         encoding="utf-8-sig"
     )
+    # Lazy-load heavy modules (needed for run_demo_pipeline)
+    _load_heavy_modules()
     # Run the pipeline with the delta saved as a temporary override.
     # The pipeline itself doesn't accept a delta arg; we post-process the
     # forecast by applying a simple adjustment: the demo reduces the
@@ -1226,6 +1371,8 @@ def _safe_audio_suffix(filename: str | None) -> str:
 
 @app.post("/voice/transcribe")
 async def voice_transcribe(_: CurrentUserId, file: UploadFile = File(...)) -> dict:
+    if voice_service is None:
+        raise HTTPException(status_code=503, detail="Voice not available in demo mode")
     raw = await file.read()
     if len(raw) > _MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="Audio clip is too large.")
@@ -1251,6 +1398,8 @@ class SpeakRequest(BaseModel):
 
 @app.post("/voice/speak")
 def voice_speak(req: SpeakRequest, _: CurrentUserId):
+    if voice_service is None:
+        raise HTTPException(status_code=503, detail="Voice not available in demo mode")
     audio, error = voice_service.synthesize(req.text)
     if audio is None:
         raise HTTPException(status_code=503, detail=error or "TTS failed")
@@ -1260,12 +1409,16 @@ def voice_speak(req: SpeakRequest, _: CurrentUserId):
 @app.get("/voice/config")
 def voice_config() -> dict:
     """Voice subsystem capabilities + effective .env configuration (for the UI)."""
+    if voice_service is None:
+        raise HTTPException(status_code=503, detail="Voice not available in demo mode")
     return voice_service.capabilities()
 
 
 @app.get("/voice/metrics")
 def voice_metrics(_: CurrentUserId) -> dict:
     """Observability: STT/TTS latency, fallbacks, provider usage, errors."""
+    if voice_service is None:
+        raise HTTPException(status_code=503, detail="Voice not available in demo mode")
     return voice_service.metrics()
 
 

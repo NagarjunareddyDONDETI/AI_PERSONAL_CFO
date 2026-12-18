@@ -12,7 +12,6 @@
    Exit clears sessionStorage and the demo token. */
 
 import React, { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import { getTourStep, setTourStep, tourStartLink, tourJumpLink, isDemoMode, exitDemoMode } from "../lib/demo";
 
 interface TourStep {
@@ -80,11 +79,10 @@ const steps: TourStep[] = [
 ];
 
 export const RecruiterTour: React.FC = () => {
-  const { step: urlStep } = useLocation();
-  const navigate = useNavigate();
   const [step, setStep] = useState(() => {
     // URL param wins, then sessionStorage, then step 1
-    const fromURL = urlStep ? Number(urlStep.replace("step=", "")) : null;
+    const searchParams = new URLSearchParams(window.location.search);
+    const fromURL = searchParams.get("step") ? Number(searchParams.get("step")) : null;
     const fromStorage = getTourStep();
     return fromURL || fromStorage || 1;
   });
@@ -93,16 +91,15 @@ export const RecruiterTour: React.FC = () => {
     const next = step + 1;
     if (next <= steps.length) {
       setTourStep(next);
-      // Update URL without full reload: remember in sessionStorage and push
-      // a hash-free URL that the demo mode handler will pick up.
+      // Update URL without full reload
       const newUrl = `/dashboard?demo=1&tour=1&step=${next}`;
-      navigate(newUrl, { replace: true });
+      window.history.replaceState({}, document.title, newUrl);
     }
   };
 
   const handleSkip = () => {
     exitDemoMode();
-    navigate("/login", { replace: true });
+    window.location.href = "/login";
   };
 
   const currentStep = steps[step - 1];
