@@ -305,6 +305,8 @@ Vercel SSO note: The Vercel project has SSO protection enabled. For the demo to 
 
 Try it now: The live Vercel URL includes a demo flag. Append `?demo=1` to the URL to enter demo mode immediately.
 
+**🔗 Live Demo: [https://frontend-tau-dusky-gn8njz3yo4.vercel.app?demo=1](https://frontend-tau-dusky-gn8njz3yo4.vercel.app?demo=1)**
+
 ---
 
 <div align="center">
