@@ -9,6 +9,8 @@ import {
 } from "../api";
 import GlassCard from "./GlassCard";
 import Markdown from "./Markdown";
+import { isDemoMode } from "../lib/demo";
+import { getDemoConverseAnswer, Persona } from "../lib/demoData";
 
 interface Msg {
   role: "user" | "assistant";
@@ -78,12 +80,35 @@ export default function ChatPanel({
     });
   }
 
+  const demoMode = isDemoMode();
+  const demoPersona: Persona = "overspender";
+
   async function ask(query: string) {
     if (!query.trim() || busy) return;
     setMessages((m) => [...m, { role: "user", text: query }]);
     setInput("");
     setBusy(true);
     scrollDown();
+
+    if (demoMode) {
+      // Demo mode: return deterministic answer locally
+      setTimeout(() => {
+        const answer = getDemoConverseAnswer(demoPersona);
+        setMessages((m) => [
+          ...m,
+          {
+            role: "assistant",
+            text: answer,
+            context: [],
+            llmUsed: false,
+          },
+        ]);
+        scrollDown();
+        setBusy(false);
+      }, 500);
+      return;
+    }
+
     try {
       const res: ChatResponse = await sendChat(query);
       setMessages((m) => [

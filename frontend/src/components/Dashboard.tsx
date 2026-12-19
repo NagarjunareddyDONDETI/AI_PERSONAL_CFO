@@ -25,6 +25,7 @@ import WhatIfPanel from "./WhatIfPanel";
 import DemoBanner from "./DemoBanner";
 import RecruiterTour from "./RecruiterTour";
 import { isDemoMode, enterDemoMode, exitDemoMode, getDemoToken } from "../lib/demo";
+import { getDemoData, Persona, getDemoDebate, whatIfPresets, getDemoConverseAnswer } from "../lib/demoData";
 
 function StatCard({
   label,
@@ -72,6 +73,9 @@ export default function Dashboard({
   const [page, navigate] = useHashRoute<PageId>(PAGE_IDS, "overview");
   // Demo mode state + auto-enter on first mount
   const [demoMode, setDemoMode] = useState(isDemoMode());
+  // Persona toggle state (for demo mode)
+  const [persona, setPersona] = useState<Persona>("overspender");
+
   useEffect(() => {
     const check = isDemoMode();
     if (check !== demoMode) {
@@ -80,67 +84,27 @@ export default function Dashboard({
     }
   }, []);
 
-  // Demo mode: fetch pre-computed sample analysis on mount
+  // Demo mode: load pre-computed sample analysis on mount
   useEffect(() => {
     if (!demoMode || !onDataChange) return;
-    // Fetch the default persona (overspender, which has anomalies)
-    fetch("/demo/sample-analysis?persona=overspender")
-      .then((r) => r.json())
-      .then((analysis) => {
-        onDataChange({
-          ...data,
-          health_score: analysis.health_score,
-          monthly_summary: {
-            ...data.monthly_summary,
-            category_totals: analysis.categories?.reduce(
-              (acc: Record<string, number>, cat: { name: string; total: string }) => {
-                acc[cat.name] = parseFloat(cat.total);
-                return acc;
-              },
-              {}
-            ),
-          },
-          anomalies: analysis.anomalies,
-          forecast: analysis.forecast,
-        });
-      })
-      .catch((e) => {
-        console.error("demo sample-analysis fetch failed", e);
-      });
+    // Load the default persona (overspender, which has anomalies)
+    const demoData = getDemoData("overspender");
+    onDataChange({
+      ...data,
+      ...demoData,
+    });
   }, [demoMode, onDataChange]);
 
-  // Persona toggle handler
-  const handlePersonaToggle = (newPersona: "balanced" | "overspender") => {
+  // Persona toggle handler - uses local demo data
+  const handlePersonaToggle = (newPersona: Persona) => {
+    setPersona(newPersona);
     if (!onDataChange) return;
-    fetch(`/demo/sample-analysis?persona=${newPersona}`)
-      .then((r) => r.json())
-      .then((analysis) => {
-        onDataChange({
-          ...data,
-          health_score: analysis.health_score,
-          monthly_summary: {
-            ...data.monthly_summary,
-            category_totals: analysis.categories?.reduce(
-              (acc: Record<string, number>, cat: { name: string; total: string }) => {
-                acc[cat.name] = parseFloat(cat.total);
-                return acc;
-              },
-              {}
-            ),
-          },
-          anomalies: analysis.anomalies,
-          forecast: analysis.forecast,
-        });
-      })
-      .catch((e) => {
-        console.error("demo persona toggle fetch failed", e);
-      });
+    const demoData = getDemoData(newPersona);
+    onDataChange({
+      ...data,
+      ...demoData,
+    });
   };
-
-  // Persona toggle state
-  const [persona, setPersona] = useState<"balanced" | "overspender">(
-    "overspender"
-  );
 
   return (
     <div className="ambient-bg min-h-screen">
@@ -185,34 +149,7 @@ export default function Dashboard({
           <DemoBanner />
           <div className="mb-4 flex items-center gap-2">
             <button
-              onClick={() => {
-                setPersona("balanced");
-                fetch("/demo/sample-analysis?persona=balanced")
-                  .then((r) => r.json())
-                  .then((analysis) => {
-                    if (onDataChange) {
-                      onDataChange({
-                        ...data,
-                        health_score: analysis.health_score,
-                        monthly_summary: {
-                          ...data.monthly_summary,
-                          category_totals: analysis.categories?.reduce(
-                            (acc: Record<string, number>, cat: { name: string; total: string }) => {
-                              acc[cat.name] = parseFloat(cat.total);
-                              return acc;
-                            },
-                            {}
-                          ),
-                        },
-                        anomalies: analysis.anomalies,
-                        forecast: analysis.forecast,
-                      });
-                    }
-                  })
-                  .catch((e) => {
-                    console.error("demo persona toggle fetch failed", e);
-                  });
-              }}
+              onClick={() => handlePersonaToggle("balanced")}
               style={{
                 padding: "0.4rem 0.8rem",
                 background: persona !== "balanced" ? "#e5e7eb" : "#10b981",
@@ -227,34 +164,7 @@ export default function Dashboard({
               Balanced
             </button>
             <button
-              onClick={() => {
-                setPersona("overspender");
-                fetch("/demo/sample-analysis?persona=overspender")
-                  .then((r) => r.json())
-                  .then((analysis) => {
-                    if (onDataChange) {
-                      onDataChange({
-                        ...data,
-                        health_score: analysis.health_score,
-                        monthly_summary: {
-                          ...data.monthly_summary,
-                          category_totals: analysis.categories?.reduce(
-                            (acc: Record<string, number>, cat: { name: string; total: string }) => {
-                              acc[cat.name] = parseFloat(cat.total);
-                              return acc;
-                            },
-                            {}
-                          ),
-                        },
-                        anomalies: analysis.anomalies,
-                        forecast: analysis.forecast,
-                      });
-                    }
-                  })
-                  .catch((e) => {
-                    console.error("demo persona toggle fetch failed", e);
-                  });
-              }}
+              onClick={() => handlePersonaToggle("overspender")}
               style={{
                 padding: "0.4rem 0.8rem",
                 background: persona !== "overspender" ? "#e5e7eb" : "#f97316",

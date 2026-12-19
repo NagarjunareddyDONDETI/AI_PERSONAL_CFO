@@ -4,6 +4,8 @@ import { DashboardData, Simulation, runWhatIf } from "../api";
 import Markdown from "./Markdown";
 import { inr, pct } from "../lib/format";
 import GlassCard from "./GlassCard";
+import { isDemoMode } from "../lib/demo";
+import { whatIfPresets, getDemoConverseAnswer, Persona } from "../lib/demoData";
 
 function scoreColor(score: number): string {
   if (score >= 70) return "#22c55e";
@@ -96,6 +98,9 @@ export default function WhatIfPanel({
   const [busy, setBusy] = useState(false);
   const debounceRef = useRef<number>(0);
 
+  const demoMode = isDemoMode();
+  const demoPersona: Persona = "overspender";
+
   const baseSavings = (() => {
     const s = data.monthly_summary;
     const inc = Object.values(s.monthly_income).reduce((a, b) => a + b, 0);
@@ -103,8 +108,52 @@ export default function WhatIfPanel({
     return Math.max(0, inc - exp);
   })();
 
+  // Demo mode: compute what-if locally
+  const computeDemoWhatIf = (purchaseAmount: number, tenureMonths: number): Simulation => {
+    const monthlyPayment = purchaseAmount / tenureMonths;
+    const newSavings = baseSavings - monthlyPayment;
+    const healthScore = Math.max(0, Math.min(100, Math.round(78 * (newSavings / Math.max(1, baseSavings)))));
+    const emergencyFund = baseSavings > 0 ? (newSavings / baseSavings) * 12 : 0;
+    const savingsRate = baseSavings > 0 ? (newSavings / baseSavings) * 100 : 0;
+    const totalPaid = monthlyPayment * tenureMonths;
+    const interestPaid = totalPaid - purchaseAmount;
+
+    return {
+      purchase_amount: purchaseAmount,
+      tenure_months: tenureMonths,
+      current_savings: baseSavings,
+      monthly_expenses: baseSavings,
+      pay_full: {
+        label: "Pay in Full",
+        new_savings: newSavings,
+        emergency_fund_months: Math.max(0, emergencyFund),
+        monthly_outflow: 0,
+        savings_rate: Math.max(0, savingsRate),
+        health_score: healthScore,
+        affordable: newSavings > 0,
+      },
+      emi: {
+        label: `EMI (${tenureMonths} months)`,
+        emi_monthly: monthlyPayment,
+        total_paid: totalPaid,
+        interest_paid: interestPaid,
+        emergency_fund_months: Math.max(0, emergencyFund - 2),
+        monthly_outflow: monthlyPayment,
+        savings_rate: Math.max(0, savingsRate - 5),
+        health_score: Math.max(0, healthScore - 10),
+      },
+      recommendation: newSavings > baseSavings * 0.5 ? "pay_full" : "emi",
+    };
+  };
+
   // Live (fast) recompute of the draining bar without hitting the LLM.
   useEffect(() => {
+    if (demoMode) {
+      const newSim = computeDemoWhatIf(amount, tenure);
+      setSim(newSim);
+      return;
+    }
+
     window.clearTimeout(debounceRef.current);
     debounceRef.current = window.setTimeout(async () => {
       setBusy(true);
@@ -122,9 +171,19 @@ export default function WhatIfPanel({
       }
     }, 350);
     return () => window.clearTimeout(debounceRef.current);
-  }, [amount, tenure]);
+  }, [amount, tenure, demoMode]);
 
   async function explainNow() {
+    if (demoMode) {
+      setBusy(true);
+      setExplanation(null);
+      setTimeout(() => {
+        setExplanation(getDemoConverseAnswer(demoPersona));
+        setBusy(false);
+      }, 500);
+      return;
+    }
+
     setBusy(true);
     setExplanation(null);
     try {

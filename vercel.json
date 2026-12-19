@@ -1,33 +1,19 @@
 {
   "services": {
-    "ai-personal-cfo-backend": {
-      "root": "backend",
-      "entrypoint": "main:app",
-      "buildCommand": "pip install --break-system-packages -r requirements-vercel.txt"
-    },
     "ai-personal-cfo-frontend": {
       "root": "frontend",
       "framework": "vite",
-      "buildCommand": "npm install && npm run build",
-      "env": {
-        "VITE_API_BASE": "https://ai-cfo-backend-nxaf.onrender.com"
-      }
+      "buildCommand": "npm install && npm run build"
     }
   },
   "rewrites": [
     {
       "source": "/api(/.*)?",
-      "destination": {
-        "type": "service",
-        "service": "ai-personal-cfo-backend"
-      }
+      "destination": "/api/$1"
     },
     {
       "source": "/(.*)",
-      "destination": {
-        "type": "service",
-        "service": "ai-personal-cfo-frontend"
-      }
+      "destination": "/index.html"
     }
   ]
 }
